@@ -105,7 +105,20 @@ class Manager_Response(BaseModel):
     id:int
     
 
+class CardReplaceRequest(BaseModel):
+    old_card_id: str = Field(..., min_length=8, description="The ID of the lost or damaged card")
+    new_card_id: str = Field(..., min_length=8, description="The ID of the fresh RFID card")
+    reason: str = Field(..., description="Reason: e.g., 'Lost', 'Damaged', 'Malfunction'")
 
+# Schema for the Response (Output)
+class CardReplaceResponse(BaseModel):
+    message: str
+    old_card_id: str
+    new_card_id: str
+    owner_name: str
+    transferred_balance: float
+    
+    model_config = ConfigDict(from_attributes=True)
 
 
 
