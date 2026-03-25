@@ -1,5 +1,7 @@
-from pydantic import BaseModel, Field,constr
-from typing import Optional,Annotated
+import datetime
+
+from pydantic import BaseModel, ConfigDict, Field,constr
+from typing import List, Optional,Annotated
 from .models import MachineStatus
 
 # --- CARD SCHEMAS ---
@@ -29,7 +31,23 @@ class PunchRequest(BaseModel):
     machine_id: str
     
    
+# 1. The individual Log Schema
+class LoginLogSchema(BaseModel):
+    # Use ConfigDict for Pydantic v2 to handle SQLAlchemy objects
+    model_config = ConfigDict(from_attributes=True)
 
+    id: int
+    username: str
+    status: str
+    # Ensure this matches your DB (TIMESTAMPTZ or TIMESTAMP)
+    timestamp: datetime.datetime 
+
+# 2. The Final Response Schema
+class LoginLogResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    
+    logs: List[LoginLogSchema]
+    total_count: int
 # --- USER & AUTH SCHEMAS ---
 class Token(BaseModel):
     access_token: str

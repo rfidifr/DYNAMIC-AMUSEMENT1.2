@@ -20,6 +20,7 @@ class cardStatus(str,enum.Enum):
 class mem_status(str,enum.Enum):
     vip="VIP"
     ord="ORD"
+    
 
 class Arcade(Base):
     __tablename__ = "arcades"
@@ -42,7 +43,10 @@ class User(Base):
     #membership =Column(Enum(mem_status),nullable=False, default="ord")
     arcade = relationship("Arcade", back_populates="users")
     id = Column(Integer, primary_key=True, autoincrement=True)
-
+    last_login = Column(DateTime, nullable=True)
+    
+    
+    
 
 class Machine(Base):
     __tablename__ = "machines"
@@ -54,6 +58,14 @@ class Machine(Base):
     status=Column(Enum(MachineStatus),nullable=False,default="online")
 
     arcade = relationship("Arcade", back_populates="machines")
+    
+class LoginLog(Base):
+    __tablename__ = "login_logs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    username = Column(String, index=True, nullable=False)
+    status = Column(String, nullable=False) # 'success', 'failed', 'blocked_no_arcade'
+    timestamp = Column(DateTime(timezone=True), server_default=func.now())    
 
 class Card(Base):
     __tablename__ = "cards"
@@ -104,3 +116,4 @@ class PunchHistory(Base):
 #     twilio_sid = Column(String)
 #     status = Column(String, default="sent")
 #     created_at = Column(DateTime, default=datetime.utcnow)
+

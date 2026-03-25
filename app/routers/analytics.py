@@ -1,8 +1,10 @@
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session
+from typing import Optional
+
+from fastapi import APIRouter, Depends, HTTPException,Query
+from sqlalchemy.orm import  Session
 from sqlalchemy import func
 from datetime import datetime, timedelta, timezone
-from app import models, database
+from app import models, database, schemas
 from app.dependencies import get_current_user
 
 router = APIRouter(prefix="/analytics", tags=['Dashboard Analytics'])
@@ -65,3 +67,41 @@ def get_revenue_trends(
     
     # Format for Frontend Charts
     return [{"hour": f"{int(t.hour)}:00", "revenue": t.revenue} for t in trends]
+
+
+@router.get("/logs", response_model=schemas.LoginLogResponse, tags=["Admin - Logging"])
+def get_login_logs(
+    user_id: Optional[int] = Query(None),
+    username: Optional[str] = Query(None),
+    arcade_id: Optional[str] = Query(None),
+    login_status: Optional[str] = Query(None),
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(database.get_db)
+):
+    query = db.query(models.LoginLog)
+
+    # Filtering Logic
+    if arcade_id:
+        query = query.join(models.User, models.User.username == models.LoginLog.username)\
+                     .filter(models.User.arcade_id == arcade_id)
+
+    if user_id:
+        user_record = db.query(models.User).filter(models.User.id == user_id).first()
+        if user_record:
+            query = query.filter(models.LoginLog.username == user_record.username)
+        else:
+            return {"logs": [], "total_count": 0}
+
+    if username:
+        query = query.filter(models.LoginLog.username.ilike(f"%{username}%"))
+
+    if login_status:
+        query = query.filter(models.LoginLog.status == login_status)
+
+    # Get total count before applying limit/order
+    total = query.count()
+
+    # Apply ordering and limit
+    results = query.order_by(models.LoginLog.timestamp.desc()).limit(limit).all()
+    
+    return {"logs": results, "total_count": total}

@@ -75,4 +75,5 @@ def get_card_status(
         "owner": card.owner_name,
         "balance": card.balance,
         "contact": card.contact_no
-    }
+    }   
+    
