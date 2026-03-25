@@ -135,3 +135,34 @@ def punch_history(
     hist=db.query(models.PunchHistory).filter(models.PunchHistory.arcade_id== current_user.arcade_id).all()
 
     return hist
+
+
+
+router = APIRouter()
+
+@router.delete("/cards/{card_id}", tags=["Card Operations"])
+def delete_card(
+    card_id: str, 
+    db: Session = Depends(database.get_db)
+):
+    # 1. Fetch the card
+    card = db.query(models.Card).filter(models.Card.card_id == card_id).first()
+    
+    # 2. Check if it exists
+    if not card:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Card with ID {card_id} not found."
+        )
+    
+    # 3. Perform the deletion
+    try:
+        db.delete(card)
+        db.commit()
+        return {"message": f"Card {card_id} and its associated data have been deleted successfully."}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Error deleting card. Check if there are active dependencies."
+        )
