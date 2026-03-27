@@ -14,24 +14,27 @@ def get_dashboard_summary(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    # Determine scope: Admin sees all, Manager sees their arcade only
-    is_admin = current_user.role == "administrator"
+    # Use a set for faster, cleaner role checking
+    privileged_roles = {'admin', 'administrator'}
+    is_admin = current_user.role in privileged_roles
     arcade_filter = current_user.arcade_id
 
-    # 1. Total Revenue (Sum of Recharges)
+    # 1. Total Revenue
+    # We join with Card ONLY if it's a manager to filter by their arcade
     rev_query = db.query(func.sum(models.RechargeHistory.amount))
     if not is_admin:
-        # Join with Card to filter by Manager's Arcade
-        rev_query = rev_query.join(models.Card).filter(models.Card.arcade_id == arcade_filter)
+        rev_query = rev_query.join(models.Card, models.RechargeHistory.card_id == models.Card.card_id)\
+                             .filter(models.Card.arcade_id == arcade_filter)
+    
     total_revenue = rev_query.scalar() or 0.0
 
-    # 2. Total Transactions (Count of Punches)
+    # 2. Total Transactions
     punch_query = db.query(func.count(models.PunchHistory.id))
     if not is_admin:
         punch_query = punch_query.filter(models.PunchHistory.arcade_id == arcade_filter)
     total_punches = punch_query.scalar() or 0
 
-    # 3. Active Players (Unique cards punched in the last 2 hours)
+    # 3. Active Players
     time_threshold = datetime.now(timezone.utc) - timedelta(hours=2)
     active_query = db.query(func.count(models.PunchHistory.card_id.distinct())).filter(
         models.PunchHistory.timestamp >= time_threshold
