@@ -1,8 +1,10 @@
 from datetime import datetime, timezone
+from typing import Optional
 
 from fastapi import APIRouter,Depends,HTTPException,status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from traitlets.traitlets import List
 from app import models,schemas,database
 from app.dependencies import get_current_user
 from app.security import create_secretkey
@@ -12,34 +14,49 @@ router =APIRouter(
     tags=["manager operations"]
 )
 
-@router.post("/create_card",status_code=status.HTTP_201_CREATED,response_model=schemas.CardResponse)
+
+
+@router.post("/create_card", status_code=status.HTTP_201_CREATED, response_model=schemas.CardResponse)
 def create_card(
     card_data: schemas.CardCreate,
-    db:Session = Depends(database.get_db),
-    current_user : models.User = Depends(get_current_user)
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user)
 ):
-    if current_user.role not in ['manager','admin','administrator']:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,details="permission denied")
+    # Security Check
+    if current_user.role not in ['manager', 'admin', 'administrator']:
+        raise HTTPException(status_code=403, detail="Permission denied")
+
+    # Determine which Arcade ID to use
+    if current_user.role == 'manager':
+        # Managers ALWAYS use their own assigned arcade_id
+        target_arcade_id = current_user.arcade_id
+    else:
+        # Admins MUST provide an arcade_id in the JSON body
+        if not card_data.arcade_id:
+            raise HTTPException(
+                status_code=400, 
+                detail="Admins must specify an arcade_id to create a card."
+            )
+        target_arcade_id = card_data.arcade_id
+
+    # Create the card object
+    new_card = models.Card(
+        card_id=card_data.card_id,
+        owner_name=card_data.owner_name,
+        contact_no=card_data.contact_no,
+        balance=card_data.balance,
+        arcade_id=target_arcade_id  # Use the determined ID
+    )
     
-    new_card = models.Card(**card_data.model_dump(), arcade_id=current_user.arcade_id)
     db.add(new_card)
     try:
-         db.commit()
-         db.refresh(new_card)
+        db.commit()
+        db.refresh(new_card)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Card ID already exists. Please use a unique card_id."
-        )
+        raise HTTPException(status_code=400, detail="Card ID already exists.")
 
-    return {
-    "message": "card created successfully",
-    "card_id": new_card.card_id,
-    "owner_name": new_card.owner_name,
-    "contact_no": new_card.contact_no,
-    "balance": new_card.balance
-    }
+    return new_card
 
 
 @router.get("/view_card/{card_id}")
@@ -95,6 +112,9 @@ def refund(
     current_user : models.User=Depends(get_current_user),
 
 ):
+    if current_user.role not in ['manager','admin','administrator']:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="permission denied")
+    
     card=db.query(models.Card).filter(
         models.Card.card_id==data.card_id,
         models.Card.arcade_id==current_user.arcade_id
@@ -235,4 +255,37 @@ def replace_card(
         db.rollback()
         raise HTTPException(status_code=500, detail="Internal transfer error. Please check database logs.")  
 
+
+@router.get("/view_all_cards")
+def view_all_cards(
+    arcade_id: Optional[int] = None,  # Optional for Admins
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    # 1. Security Check: Only Managers and Admins allowed
+    if current_user.role not in ['manager', 'admin', 'administrator']:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, 
+            detail="Unauthorized access"
+        )
+
+    # 2. Logic for Managers
+    if current_user.role == 'manager':
+        # Managers are locked to their own arcade
+        cards = db.query(models.Card).filter(
+            models.Card.arcade_id == current_user.arcade_id
+        ).all()
+
+    # 3. Logic for Admins/Administrators
+    else:
+        if arcade_id:
+            # Admin looking for a specific arcade
+            cards = db.query(models.Card).filter(
+                models.Card.arcade_id == arcade_id
+            ).all()
+        else:
+            # Admin looking for ALL cards globally (or you can force an arcade_id)
+            cards = db.query(models.Card).all()
+
+    return cards
           

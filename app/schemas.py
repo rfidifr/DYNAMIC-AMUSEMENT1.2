@@ -12,6 +12,7 @@ class CardBase(BaseModel):
 
 class CardCreate(CardBase):
     balance: int= Field(gt=0)
+    arcade_id: Optional[str] = None 
     pass
 
 class CardResponse(CardBase):
