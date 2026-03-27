@@ -145,8 +145,12 @@ def punch_history(
 @router.delete("/cards/{card_id}",status_code=status.HTTP_200_OK)
 def delete_card(
     card_id: str, 
-    db: Session = Depends(database.get_db)
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user)
 ):
+    if current_user.role not in ['manager','admin','administrator']:
+          raise HTTPException(status_code=403, detail="Unauthorized")
+        
     # 1. Fetch the card
     card = db.query(models.Card).filter(models.Card.card_id == card_id).first()
     
@@ -172,9 +176,11 @@ def delete_card(
 @router.post("/cards/replace", response_model=schemas.CardReplaceResponse, status_code=status.HTTP_200_OK)
 def replace_card(
     request: schemas.CardReplaceRequest, 
-    db: Session = Depends(database.get_db)
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user)
 ):
-    # 1. Verify Old Card exists
+    if current_user.role not in ['manager', 'admin', 'administrator']:
+         raise HTTPException(status_code=403, detail="Unauthorized")
     old_card = db.query(models.Card).filter(models.Card.card_id == request.old_card_id).first()
     if not old_card:
         raise HTTPException(status_code=404, detail="Original card not found in database.")
@@ -227,4 +233,6 @@ def replace_card(
 
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail="Internal transfer error. Please check database logs.")        
+        raise HTTPException(status_code=500, detail="Internal transfer error. Please check database logs.")  
+
+          
