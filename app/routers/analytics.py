@@ -4,6 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException,Query
 from sqlalchemy.orm import  Session
 from sqlalchemy import func
 from datetime import datetime, timedelta, timezone
+
+from starlette import status
 from app import models, database, schemas
 from app.dependencies import get_current_user
 
@@ -55,35 +57,47 @@ def get_revenue_trends(
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user)
 ):
-    # Fetch hourly revenue for the current day
+    privileged_roles = {'admin', 'administrator'}
     today = datetime.now(timezone.utc).date()
     
+    # Extracting hour
+    hour_col = func.extract('hour', models.RechargeHistory.timestamp)
+    
     query = db.query(
-        func.extract('hour', models.RechargeHistory.timestamp).label('hour'),
+        hour_col.label('hour'),
         func.sum(models.RechargeHistory.amount).label('revenue')
     ).filter(func.date(models.RechargeHistory.timestamp) == today)
 
-    if current_user.role != "administrator":
-        query = query.join(models.Card).filter(models.Card.arcade_id == current_user.arcade_id)
+    if current_user.role not in privileged_roles:
+        query = query.join(models.Card, models.RechargeHistory.card_id == models.Card.card_id)\
+                     .filter(models.Card.arcade_id == current_user.arcade_id)
 
-    trends = query.group_by('hour').order_by('hour').all()
+    trends = query.group_by(hour_col).order_by(hour_col).all()
     
-    # Format for Frontend Charts
     return [{"hour": f"{int(t.hour)}:00", "revenue": t.revenue} for t in trends]
 
-
-@router.get("/logs", response_model=schemas.LoginLogResponse, tags=["Admin - Logging"])
+@router.get("/logs", response_model=schemas.LoginLogResponse)
 def get_login_logs(
     user_id: Optional[int] = Query(None),
     username: Optional[str] = Query(None),
     arcade_id: Optional[str] = Query(None),
     login_status: Optional[str] = Query(None),
     limit: int = Query(100, ge=1, le=500),
-    db: Session = Depends(database.get_db)
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user) # Added auth
 ):
+    # 1. Strict Role Check
+    privileged_roles = {'admin', 'administrator'}
+    if current_user.role not in privileged_roles:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, 
+            detail="Access denied. Only administrators can view system logs."
+        )
+
     query = db.query(models.LoginLog)
 
-    # Filtering Logic
+    # 2. Filtering Logic
+    # Join with User table only if filtering by arcade_id
     if arcade_id:
         query = query.join(models.User, models.User.username == models.LoginLog.username)\
                      .filter(models.User.arcade_id == arcade_id)
@@ -101,10 +115,8 @@ def get_login_logs(
     if login_status:
         query = query.filter(models.LoginLog.status == login_status)
 
-    # Get total count before applying limit/order
+    # 3. Finalize Data
     total = query.count()
-
-    # Apply ordering and limit
     results = query.order_by(models.LoginLog.timestamp.desc()).limit(limit).all()
     
     return {"logs": results, "total_count": total}
