@@ -128,3 +128,4 @@ async def verify_machine_heartbeat(
         raise HTTPException(status_code=401, detail="Invalid signature")
 
     return machine
+
