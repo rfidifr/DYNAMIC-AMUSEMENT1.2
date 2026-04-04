@@ -13,15 +13,13 @@ class CardBase(BaseModel):
 
 class CardCreate(CardBase):
     balance: int= Field(gt=0)
-<<<<<<< HEAD
+
     arcade_id: Optional[str] = None 
-=======
+
     membership :str
     payment_type :str 
     
->>>>>>> 59de0b8 (final_shayad)
-    pass
-
+    
 class CardResponse(CardBase):
     balance: float
   
