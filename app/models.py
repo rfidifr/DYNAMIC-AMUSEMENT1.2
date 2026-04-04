@@ -4,7 +4,7 @@ from sqlalchemy import Column, String, Float, ForeignKey, DateTime, Boolean, Int
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from .database import Base
-
+import httpx
 
 import enum
 
@@ -18,8 +18,8 @@ class cardStatus(str,enum.Enum):
     passive="Depreciated"
 
 class mem_status(str,enum.Enum):
-    vip="VIP"
-    ord="ORD"
+    VIP="VIP"
+    MEMBER="MEMBER"
     
 
 class Arcade(Base):
@@ -56,6 +56,8 @@ class Machine(Base):
     arcade_id = Column(String, ForeignKey("arcades.id"))
     secret_key = Column(String,nullable=False)
     status=Column(Enum(MachineStatus),nullable=False,default="online")
+    last_seen=Column(DateTime,nullable=False)
+    ip_address=Column(String,nullable=False)
 
     arcade = relationship("Arcade", back_populates="machines")
     
@@ -78,6 +80,9 @@ class Card(Base):
     issue_data = Column(DateTime,server_default=func.now())
     expiry_data = Column(DateTime, server_default=(func.now() + timedelta(days=365)))
     arcade = relationship("Arcade", back_populates="cards")
+    role=Column(String,default="staff",nullable=False)
+    payment_type=Column(String,server_default="for_staff",nullable=False)
+    membership =Column(Enum(mem_status),nullable=False, default="MEMBER")
 
 class RechargeHistory(Base):
     __tablename__ = "recharge_history"

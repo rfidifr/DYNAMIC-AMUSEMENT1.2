@@ -1,0 +1,4 @@
+SELECT * FROM public.users
+ORDER BY id ASC
+
+ALTER TABLE users ADD COLUMN last_login TIMESTAMP;

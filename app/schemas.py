@@ -6,13 +6,20 @@ from .models import MachineStatus
 
 # --- CARD SCHEMAS ---
 class CardBase(BaseModel):
-    card_id: str = Field(..., min_length=8, max_length=8)
+    card_id: str = Field(..., min_length=0, max_length=8)
     owner_name: str
     contact_no: str = Field(..., min_length=10, max_length=10)
+    
 
 class CardCreate(CardBase):
     balance: int= Field(gt=0)
+<<<<<<< HEAD
     arcade_id: Optional[str] = None 
+=======
+    membership :str
+    payment_type :str 
+    
+>>>>>>> 59de0b8 (final_shayad)
     pass
 
 class CardResponse(CardBase):
@@ -69,10 +76,11 @@ class MachineCreate(BaseModel):
     status:MachineStatus
     cost_per_play:float
     arcade_id:str
+    ip_address : str
     
 
 class MachineResponse(BaseModel):
-    id: int
+    id: str
     name: str
     cost_per_play: float
     message: Optional[str] = "Machine created successfully"
@@ -121,7 +129,8 @@ class CardReplaceResponse(BaseModel):
     
     model_config = ConfigDict(from_attributes=True)
 
+class ms(BaseModel):
+    id:str
 
-
-
-
+class heartbeat(BaseModel):
+    id:str

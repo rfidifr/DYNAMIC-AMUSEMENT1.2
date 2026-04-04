@@ -2,7 +2,13 @@ from fastapi import APIRouter, HTTPException, Depends, status
 from sqlalchemy.orm import Session
 from app import models, schemas, database
 from app.dependencies import get_current_user
-from app.iot_dependencies import verify_machine
+from app.iot_dependencies import verify_machine,verify_machine_heartbeat
+from datetime import datetime,timedelta,timezone
+from fastapi import BackgroundTasks
+from fastapi import Request
+import httpx
+import asyncio
+from app.database import SessionLocal
 
 router = APIRouter(
     prefix="/ops",
@@ -26,16 +32,17 @@ def punch(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Card doesn't exist or belongs to a different arcade branch"
         )
-    
-    # Check if the card has enough funds
-    if card.balance < machine.cost_per_play:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Insufficient balance. Cost: {machine.cost_per_play}, Balance: {card.balance}"
-        )
-    
-    # Deduct balance
-    card.balance -= machine.cost_per_play
+
+    if (card.role=='customer'):
+        # Check if the card has enough funds
+        if card.balance < machine.cost_per_play:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Insufficient balance. Cost: {machine.cost_per_play}, Balance: {card.balance}"
+            )
+        
+        # Deduct balance
+        card.balance -= machine.cost_per_play
 
     # Log the transaction
     punch_log = models.PunchHistory(
@@ -76,4 +83,132 @@ def get_card_status(
         "balance": card.balance,
         "contact": card.contact_no
     }   
+
+@router.post("/h",status_code=status.HTTP_200_OK)
+def h(
+    ind:schemas.ms,
+    db: Session = Depends(database.get_db)
+):
+
+    return ind.id
+
+
+@router.post("/heartscan/{id}", status_code=status.HTTP_200_OK)
+def heartscan(
+    id: str,
+    mac:schemas.heartbeat,
+    db: Session = Depends(database.get_db),
+    machine: models.Machine = Depends(verify_machine_heartbeat)  # already the verified machine
+):
+    now = datetime.now(timezone.utc)
+    machine.last_seen = now
+    machine.status = "online"
+    db.commit()
+
+    return {
+        "machine_id": machine.id,   
+        "status": "online",
+        "last_seen": machine.last_seen
+    }
+
+@router.post("/heartbeat",status_code=status.HTTP_200_OK)
+def heartbeat(
+    request: Request,
+    db : Session = Depends(database.get_db),
+    machine:models.Machine= Depends(verify_machine_heartbeat)
     
+):
+    machine_id = machine.id
+    machine = db.query(models.Machine).filter(
+        models.Machine.id == machine_id
+    ).first()
+    machine.status="online"
+    machine.last_seen= datetime.utcnow()
+
+    stale=datetime.utcnow()-timedelta(minutes=31)
+    db.query(models.Machine).filter(
+        models.Machine.id!=machine.id,
+        models.Machine.last_seen<stale,
+        models.Machine.status=="online"
+    ).update({"status":"offline"})
+
+    db.commit()
+    return {"status":"badiya hai"}
+
+@router.post("/heartscan2")
+async def heartscan(
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(database.get_db),
+    manager = Depends(get_current_user)
+):
+    machines = db.query(models.Machine).filter(
+        models.Machine.ip_address.isnot(None)
+    ).all()
+
+    if not machines:
+        raise HTTPException(status_code=404, detail="No machines with IP found")
+
+    machine_data = [(m.id, m.ip_address) for m in machines]
+    background_tasks.add_task(ping_all_esps, machine_data)
+
+    return {
+        "status": "ok",
+        "message": f"Scanning {len(machine_data)} machines in background"
+    }
+
+
+# ─── BACKGROUND PING ─────────────────────────────────────────────────────────
+
+async def ping_esp(machine_id: int, ip: str) -> dict:
+    url = f"http://{ip}:{8080}/ping"
+    
+    try:
+        print(url)
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.get(url)
+            
+            online = response.status_code == 200
+    except Exception:
+        online = False
+
+    return {"id": machine_id, "online": online}
+
+
+async def ping_all_esps(machine_data: list[tuple[int, str]]):
+    
+
+    tasks   = [ping_esp(mid, ip) for mid, ip in machine_data]
+    results = await asyncio.gather(*tasks)
+
+    db: Session = SessionLocal()
+    try:
+        now          = datetime.utcnow()
+        stale_cutoff = now - timedelta(minutes=0)
+        print(results)
+
+        for result in results:
+            machine = db.query(models.Machine).filter(
+                models.Machine.id == result["id"]
+            ).first()
+            if not machine:
+                continue
+
+            if result["online"]:
+                machine.status    = "online"
+                machine.last_seen = now
+            else:
+                if machine.last_seen and machine.last_seen < stale_cutoff:
+                    machine.status = "offline"
+                    machine.last_seen=now
+
+        db.commit()
+    finally:
+        db.close()
+
+import time
+from fastapi import FastAPI
+
+@router.get("/time")
+async def get_time():
+    # Return Unix timestamp
+    return {"now": int(time.time())}

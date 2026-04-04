@@ -8,6 +8,8 @@ from traitlets.traitlets import List
 from app import models,schemas,database
 from app.dependencies import get_current_user
 from app.security import create_secretkey
+from typing import Optional
+from sqlalchemy import func
 
 router =APIRouter(
     prefix="/manager",
@@ -48,6 +50,7 @@ def create_card(
         arcade_id=target_arcade_id  # Use the determined ID
     )
     
+    new_card = models.Card(**card_data.model_dump(), arcade_id=current_user.arcade_id,role="customer")
     db.add(new_card)
     try:
         db.commit()
@@ -56,8 +59,43 @@ def create_card(
         db.rollback()
         raise HTTPException(status_code=400, detail="Card ID already exists.")
 
-    return new_card
+    return {
+    "message": "card created successfully",
+    "card_id": new_card.card_id,
+    "owner_name": new_card.owner_name,
+    "contact_no": new_card.contact_no,
+    "payment_type":new_card.payment_type,
+    "balance": new_card.balance
+    }
+@router.post("/create_card_staff",status_code=status.HTTP_201_CREATED,response_model=schemas.CardResponse)
+def create_card(
+    card_Base: schemas.CardBase,
+    db:Session = Depends(database.get_db),
+    current_user : models.User = Depends(get_current_user)
+):
+    if current_user.role not in ['manager','admin','administrator']:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,details="permission denied")
+    
+    new_card = models.Card(**card_Base.model_dump(), arcade_id=current_user.arcade_id,role="staff",balance=0)
+    db.add(new_card)
+    try:
+         db.commit()
+         db.refresh(new_card)
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Card ID already exists. Please use a unique card_id."
+        )
 
+    return {
+    "message": "card created successfully",
+    "card_id": new_card.card_id,
+    "owner_name": new_card.owner_name,
+    "contact_no": new_card.contact_no,
+    "payment_type":new_card.payment_type,
+    "balance": new_card.balance
+    }
 
 @router.get("/view_card/{card_id}")
 def view_card(
@@ -253,12 +291,11 @@ def replace_card(
 
     except Exception as e:
         db.rollback()
-        raise HTTPException(status_code=500, detail="Internal transfer error. Please check database logs.")  
-
+        raise HTTPException(status_code=500, detail="Internal transfer error. Please check database logs.")        
 
 @router.get("/view_all_cards")
 def view_all_cards(
-    arcade_id: Optional[int] = None,  # Optional for Admins
+    arcade_id: Optional[str] = None,  # Optional for Admins
     db: Session = Depends(database.get_db),
     current_user: models.User = Depends(get_current_user)
 ):
@@ -288,4 +325,63 @@ def view_all_cards(
             cards = db.query(models.Card).all()
 
     return cards
-          
+
+@router.get("/machines/{period}", status_code=status.HTTP_200_OK)
+def list_all_machines(
+    period: str,  
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user)
+):
+    if current_user.role not in ['manager', 'admin', 'administrator']:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Permission denied"
+        )
+
+    if period not in ["today", "month", "year"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid period. Choose from: today, month, all"
+        )
+
+    machines = db.query(models.Machine).filter(
+        models.Machine.arcade_id == current_user.arcade_id
+    ).all()
+
+    if not machines:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No machines found for this arcade"
+        )
+
+    now = datetime.now(timezone.utc)
+    if period == "today":
+        since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif period == "month":
+        since = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    elif period == "year":
+        since = now.replace(month=1, day=1, hour=0, minute=0, second=0, microsecond=0)
+    else:
+        since = None
+
+    result = []
+    for machine in machines:
+        q = db.query(func.sum(models.PunchHistory.cost_at_time)).filter(
+            models.PunchHistory.machine_id == machine.id,
+            models.PunchHistory.arcade_id  == current_user.arcade_id,
+        )
+        if since:
+            q = q.filter(models.PunchHistory.timestamp >= since)
+
+        revenue = q.scalar() 
+
+        result.append({
+            "machine_id":    machine.id,
+            "machine_name":  machine.name,
+            "status":        machine.status,
+            "cost_per_play": machine.cost_per_play,
+            "revenue":       revenue,
+            "period":        period
+        })
+
+    return result
