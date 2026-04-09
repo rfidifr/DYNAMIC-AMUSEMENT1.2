@@ -66,6 +66,7 @@ class TokenData(BaseModel):
 
 class RefundRequest(BaseModel):
     card_id: str
+    amount : int
     reason: Optional[str] = "Customer request"  
 
 class MachineCreate(BaseModel):

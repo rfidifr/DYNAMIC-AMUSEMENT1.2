@@ -212,3 +212,41 @@ from fastapi import FastAPI
 async def get_time():
     # Return Unix timestamp
     return {"now": int(time.time())}
+
+@router.post("/tap-manager", status_code=status.HTTP_200_OK)
+def tap_manager_card(
+    data: schemas.PunchRequest,
+    machine: models.Machine = Depends(verify_machine),
+    db: Session = Depends(database.get_db),
+    current_user: models.User = Depends(get_current_user)  # Auth dependency
+):
+    """
+    Allows Managers and Admins to receive card details upon a physical tap.
+    - Admins: Can view cards from any arcade.
+    - Managers: Can only view cards belonging to their assigned arcade.
+    """
+    
+    # 1. Start building the query
+    query = db.query(models.Card).filter(models.Card.card_id == data.card_id)
+
+    # 2. Apply Role-Based Access Control (RBAC)
+    # If the user is NOT an admin, restrict them to their own arcade branch
+    if current_user.role != "admin":
+        if current_user.role != "manager":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, 
+                detail="Access denied: Unauthorized role"
+            )
+        
+        # Manager specific check: Card must be in the manager's arcade
+        query = query.filter(models.Card.arcade_id == current_user.arcade_id)
+
+    card = query.first()
+
+    if not card:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Card not found or access restricted to this branch"
+        )
+
+    return{"card_id": card.card_id}

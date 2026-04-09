@@ -50,14 +50,14 @@ def create_card(
         arcade_id=target_arcade_id  # Use the determined ID
     )
     
-    new_card = models.Card(**card_data.model_dump(), arcade_id=current_user.arcade_id,role="customer")
+    new_card = models.Card(**card_data.model_dump(),role="customer")
     db.add(new_card)
     try:
         db.commit()
         db.refresh(new_card)
     except IntegrityError:
         db.rollback()
-        raise HTTPException(status_code=400, detail="Card ID already exists.")
+        raise HTTPException(status_code=403, detail="Card ID already exists.")
 
     return {
     "message": "card created successfully",
@@ -164,13 +164,17 @@ def refund(
             detail="card doesn't exist or not linked to this arcade"
 
         )
-    refund_amount=card.balance
+    if card.balance < data.amount:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Insufficient balance. Available: {card.balance}"
+        )
 
-    card.balance=0
+    card.balance-= data.amount
 
     refund_log=models.RechargeHistory(
         card_id=card.card_id,
-        amount=-refund_amount
+        amount=-data.amount
     )
     db.add(refund_log)
     db.commit()
@@ -178,8 +182,8 @@ def refund(
     return {
         "message": "Refund processed successfully",
         "card_id": card.card_id,
-        "refunded_amount": refund_amount,
-        "new_balance": 0.0
+        "refunded_amount": data.amount,
+        "new_balance": card.balance
     }
 
 @router.get("/punch_history",status_code=status.HTTP_200_OK)

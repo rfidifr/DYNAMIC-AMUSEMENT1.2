@@ -6,12 +6,23 @@ from app.routers import admin, manager, login,operations,analytics
 from app.database import Base,engine
 from app import models
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 
 app = FastAPI(
     title="Secure RFID Arcade Management System",
     description="A multi-tenant system for managing arcade branches, managers, and RFID cards.",
+    docs_url=None
 )
 
+
+@app.get("/docs", include_in_schema=False)
+def custom_docs():
+    return get_swagger_ui_html(
+        openapi_url="/openapi.json",
+        title="Docs",
+        swagger_js_url="/static/swagger-ui-bundle.js",
+        swagger_css_url="/static/swagger-ui.css",
+    )
 #ADDING CORR FOR FRONTEND
 app.add_middleware(
     CORSMiddleware,
